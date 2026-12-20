@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lunar Site Intelligence — Demo 3D Interactivo</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Inter',system-ui,sans-serif; background:#03040a; color:#e2e8f0; overflow:hidden; height:100vh; }
+
+  #canvas { position:fixed; inset:0; z-index:0; }
+
+  .ui {
+    position:fixed; z-index:20;
+    pointer-events:none;
+  }
+  .ui > * { pointer-events:auto; }
+
+  /* Header */
+  header {
+    position:fixed; top:0; left:0; right:0;
+    height:56px; display:flex; align-items:center; justify-content:space-between;
+    padding:0 24px;
+    background:rgba(8,10,18,0.85); backdrop-filter:blur(12px);
+    border-bottom:1px solid rgba(99,102,241,0.2);
+  }
+  .logo { font-weight:700; font-size:1.15rem; letter-spacing:-0.3px;
+    background:linear-gradient(135deg,#a5b4fc,#818cf8); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+  .badge { font-size:0.75rem; background:rgba(99,102,241,0.25); color:#a5b4fc;
+    padding:3px 10px; border-radius:999px; margin-left:10px; }
+
+  /* Sidebar */
+  #sidebar {
+    position:fixed; top:56px; right:0; width:380px; height:calc(100vh - 56px);
+    background:rgba(10,12,20,0.92); backdrop-filter:blur(16px);
+    border-left:1px solid rgba(99,102,241,0.18);
+    transform:translateX(100%); transition:transform 0.35s cubic-bezier(0.23,1,0.32,1);
+    overflow-y:auto; padding:24px;
+  }
+  #sidebar.open { transform:translateX(0); }
+  #sidebar h2 { font-size:1.35rem; color:#c7d2fe; margin-bottom:8px; }
+  #sidebar .meta { font-size:0.85rem; color:#94a3b8; margin-bottom:16px; }
+  #sidebar .section { margin-top:20px; }
+  #sidebar .section h3 { font-size:0.95rem; color:#a5b4fc; margin-bottom:8px; text-transform:uppercase; letter-spacing:0.5px; }
+  #sidebar p, #sidebar li { font-size:0.92rem; line-height:1.55; color:#cbd5e1; }
+  #sidebar ul { padding-left:18px; margin:6px 0; }
+  #closeSidebar { position:absolute; top:16px; right:16px; background:none; border:none; color:#94a3b8; font-size:1.4rem; cursor:pointer; }
+
+  /* Layers panel */
+  #layers {
+    position:fixed; bottom:24px; left:24px;
+    background:rgba(10,12,20,0.9); backdrop-filter:blur(12px);
+    border:1px solid rgba(99,102,241,0.25); border-radius:14px;
+    padding:14px 18px; min-width:220px;
+  }
+  #layers h4 { font-size:0.8rem; color:#94a3b8; margin-bottom:10px; text-transform:uppercase; letter-spacing:0.6px; }
+  .layer-item { display:flex; align-items:center; gap:10px; margin:7px 0; font-size:0.9rem; cursor:pointer; }
+  .layer-item input { accent-color:#818cf8; width:16px; height:16px; }
+
+  /* Legend */
+  #legend {
+    position:fixed; bottom:24px; right:24px;
+    background:rgba(10,12,20,0.9); backdrop-filter:blur(12px);
+    border:1px solid rgba(99,102,241,0.25); border-radius:14px;
+    padding:12px 16px; font-size:0.82rem;
+  }
+  .leg { display:flex; align-items:center; gap:8px; margin:4px 0; }
+  .dot { width:10px; height:10px; border-radius:50%; }
+
+  /* Tooltip */
+  #tooltip {
+    position:fixed; pointer-events:none; background:rgba(15,17,25,0.95);
+    border:1px solid rgba(129,140,248,0.4); border-radius:8px;
+    padding:8px 12px; font-size:0.85rem; z-index:30; display:none;
+    max-width:220px;
+  }
+
+  .hint {
+    position:fixed; top:70px; left:24px; font-size:0.8rem; color:#64748b;
+    background:rgba(10,12,20,0.7); padding:6px 12px; border-radius:8px;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<header class="ui">
+  <div>
+    <span class="logo">LUNAR SITE INTELLIGENCE</span>
+    <span class="badge">DEMO 3D · Dic 2026</span>
+  </div>
+  <div style="font-size:0.85rem;color:#94a3b8;">Visor geoespacial · Polo Sur + Órbita</div>
+</header>
+
+<div class="hint ui">Arrastra para rotar · Rueda para zoom · Clic en marcadores</div>
+
+<div id="layers" class="ui">
+  <h4>Capas</h4>
+  <label class="layer-item"><input type="checkbox" id="layCraters" checked> Cráteres clave</label>
+  <label class="layer-item"><input type="checkbox" id="layRovers" checked> Rovers & Landers</label>
+  <label class="layer-item"><input type="checkbox" id="layOrbiters" checked> Satélites en órbita</label>
+  <label class="layer-item"><input type="checkbox" id="layResources" checked> Recursos / Hielo</label>
+  <label class="layer-item"><input type="checkbox" id="layDebris"> Residuos artificiales</label>
+  <label class="layer-item"><input type="checkbox" id="layIllum"> Iluminación simulada</label>
+</div>
+
+<div id="legend" class="ui">
+  <div class="leg"><div class="dot" style="background:#60a5fa"></div> Cráter / PSR</div>
+  <div class="leg"><div class="dot" style="background:#4ade80"></div> Rover activo</div>
+  <div class="leg"><div class="dot" style="background:#facc15"></div> Rover / Lander inactivo</div>
+  <div class="leg"><div class="dot" style="background:#c084fc"></div> Satélite orbiter</div>
+  <div class="leg"><div class="dot" style="background:#f87171"></div> Residuo artificial</div>
+  <div class="leg"><div class="dot" style="background:#38bdf8"></div> Recurso (hielo / mineral)</div>
+</div>
+
+<div id="sidebar">
+  <button id="closeSidebar">×</button>
+  <div id="sideContent">
+    <h2>Selecciona un elemento</h2>
+    <p class="meta">Haz clic en cualquier marcador del mapa 3D para ver detalles completos.</p>
+  </div>
+</div>
+
+<div id="tooltip"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ========== DATA ========== */
+const sites = [
+  // Cráteres Polo Sur
+  { id:'shackleton', name:'Shackleton', type:'crater', lat:-89.9, lon:0.0, color:0x60a5fa,
+    info:{ title:'Cráter Shackleton', meta:'Polo Sur · ~21 km diámetro',
+      sections:[
+        {h:'Descripción', t:'Cráter de impacto casi centrado en el polo sur lunar. Su borde recibe iluminación casi continua en ciertos puntos, mientras el interior es una Región Permanentemente Sombreada (PSR).'},
+        {h:'Recursos', t:'Alto potencial de hielo de agua en el fondo. Uno de los sitios prioritarios para Artemis y bases permanentes.'},
+        {h:'Iluminación', t:'Picos del borde con >80% de iluminación anual en algunos puntos.'},
+        {h:'Estado', t:'Sitio candidato prioritario para aterrizajes tripulados y no tripulados.'}
+      ]}},
+  { id:'cabeus', name:'Cabeus', type:'crater', lat:-84.9, lon:35.5, color:0x60a5fa,
+    info:{ title:'Cráter Cabeus', meta:'~98 km · PSR importante',
+      sections:[
+        {h:'Descripción', t:'Gran cráter con extensa región permanentemente sombreada. Objetivo del impacto LCROSS (2009) que confirmó agua.'},
+        {h:'Recursos', t:'Una de las mayores estimaciones de hielo de agua subsuperficial (hasta ~11×10⁶ toneladas según algunos modelos).'},
+        {h:'Minerales / Compuestos', t:'Hielo de H₂O, posibles NH₃, CO₂ y otros volátiles detectados por LCROSS.'}
+      ]}},
+  { id:'haworth', name:'Haworth', type:'crater', lat:-86.9, lon:0.0, color:0x60a5fa,
+    info:{ title:'Cráter Haworth', meta:'~51 km · Alto potencial de escarcha superficial',
+      sections:[
+        {h:'Recursos', t:'Entre los cráteres con mayor tonelaje estimado de escarcha superficial de hielo.'},
+        {h:'Estado', t:'PSR de alto interés científico y de recursos.'}
+      ]}},
+  { id:'shoemaker', name:'Shoemaker', type:'crater', lat:-88.1, lon:45.0, color:0x60a5fa,
+    info:{ title:'Cráter Shoemaker', meta:'~51 km',
+      sections:[
+        {h:'Recursos', t:'Alta estimación de hielo subsuperficial (~5×10⁶ t en algunos estudios).'},
+        {h:'Notas', t:'Nombrado en honor a Eugene Shoemaker.'}
+      ]}},
+  { id:'faustini', name:'Faustini', type:'crater', lat:-87.3, lon:77.0, color:0x60a5fa,
+    info:{ title:'Cráter Faustini', meta:'~39 km',
+      sections:[
+        {h:'Recursos', t:'Fuerte indicación de hielo de agua. Considerado uno de los PSR de mayor potencial.'}
+      ]}},
+  { id:'nobile', name:'Nobile', type:'crater', lat:-85.2, lon:53.0, color:0x60a5fa,
+    info:{ title:'Cráter Nobile / Mons Mouton', meta:'Zona de interés CLPS / Griffin',
+      sections:[
+        {h:'Misiones', t:'Zona objetivo de Griffin-1 (Astrobotic/Voyager) y futuros landers del Polo Sur.'}
+      ]}},
+
+  // Rovers
+  { id:'yutu2', name:'Yutu-2', type:'rover-active', lat:-45.5, lon:177.6, color:0x4ade80,
+    info:{ title:'Yutu-2 (Jade Rabbit 2)', meta:'CNSA · Activo desde 2019 · Cara oculta',
+      sections:[
+        {h:'Estado', t:'ACTIVO — El rover lunar de mayor duración operativa de la historia.'},
+        {h:'Ubicación', t:'Cráter Von Kármán, cuenca SPA, cara oculta.'},
+        {h:'Logros', t:'Ha recorrido más de 1.500 metros. Sigue enviando datos.'},
+        {h:'Misión', t:'Chang\'e-4 (2019). Primer rover en la cara oculta.'}
+      ]}},
+  { id:'pragyan', name:'Pragyan', type:'rover-inactive', lat:-69.37, lon:32.32, color:0xfacc15,
+    info:{ title:'Pragyan', meta:'ISRO · Chandrayaan-3 · Dormido',
+      sections:[
+        {h:'Estado', t:'DORMIDO / INACTIVO tras el primer día lunar (2023).'},
+        {h:'Ubicación', t:'Punto Shiv Shakti, cerca del polo sur.'},
+        {h:'Notas', t:'Rover de 26 kg. Completó con éxito sus objetivos primarios.'}
+      ]}},
+  { id:'lrv15', name:'LRV Apollo 15', type:'rover-inactive', lat:26.1, lon:3.6, color:0xfacc15,
+    info:{ title:'Lunar Roving Vehicle (Apollo 15)', meta:'NASA · 1971 · Inactivo',
+      sections:[
+        {h:'Estado', t:'Histórico — permanece en la superficie.'},
+        {h:'Ubicación', t:'Hadley-Apennine.'}
+      ]}},
+
+  // Residuos artificiales
+  { id:'apollo11', name:'Apollo 11 LM', type:'debris', lat:0.67, lon:23.47, color:0xf87171,
+    info:{ title:'Módulo Lunar Eagle (Apollo 11)', meta:'Residuo artificial · 1969',
+      sections:[
+        {h:'Tipo', t:'Etapa de descenso del LM + experimentos ALSEP + bandera + huellas.'},
+        {h:'Estado', t:'Permanente en la superficie (Mar de la Tranquilidad).'}
+      ]}},
+  { id:'odysseus', name:'Odysseus (IM-1)', type:'debris', lat:-80.13, lon:1.44, color:0xf87171,
+    info:{ title:'Odysseus (Intuitive Machines IM-1)', meta:'2024 · Aterrizaje inclinado',
+      sections:[
+        {h:'Estado', t:'Aterrizó pero se inclinó. Operaciones limitadas.'},
+        {h:'Notas', t:'Primer aterrizaje comercial suave en la Luna.'}
+      ]}},
+
+  // Recursos genéricos
+  { id:'ice1', name:'Hielo PSR', type:'resource', lat:-88.5, lon:20, color:0x38bdf8,
+    info:{ title:'Depósito de hielo de agua (PSR)', meta:'Volátil · Evidencia variable',
+      sections:[
+        {h:'Composición', t:'H₂O (hielo), posibles trazas de NH₃, CO₂, CH₄.'},
+        {h:'Nivel de evidencia', t:'Indicios remotos + confirmación LCROSS en Cabeus. No son “reservas” certificadas.'},
+        {h:'Uso potencial', t:'Propulsante, soporte vital, oxígeno.'}
+      ]}},
+  { id:'ilmenite', name:'Ilmenita', type:'resource', lat:0, lon:30, color:0x38bdf8,
+    info:{ title:'Ilmenita (FeTiO₃)', meta:'Mineral de titanio',
+      sections:[
+        {h:'Importancia', t:'Fuente de oxígeno y titanio. Presente en basaltos de mares lunares.'},
+        {h:'ISRU', t:'Procesamiento térmico o químico para extraer O₂.'}
+      ]}}
+];
+
+const orbiters = [
+  { id:'lro', name:'LRO', color:0xc084fc, radius:2.35, speed:0.004, phase:0,
+    info:{ title:'Lunar Reconnaissance Orbiter (LRO)', meta:'NASA · Activo desde 2009',
+      sections:[
+        {h:'Estado', t:'ACTIVO — Misión extendida (ESM6). El orbitador lunar de mayor duración.'},
+        {h:'Órbita', t:'Polar, baja altura (mantenimiento reducido).'},
+        {h:'Instrumentos clave', t:'LROC, LOLA, Diviner, LEND, Mini-RF, LAMP, CRaTER.'},
+        {h:'Contribución', t:'Mapas de alta resolución, topografía, temperatura, hidrógeno, sitios de aterrizaje Artemis.'}
+      ]}},
+  { id:'chy2', name:'Chandrayaan-2', color:0xc084fc, radius:2.5, speed:0.0032, phase:1.2,
+    info:{ title:'Chandrayaan-2 Orbiter', meta:'ISRO · Activo',
+      sections:[
+        {h:'Estado', t:'ACTIVO (el lander Vikram falló en 2019, el orbitador sigue operativo).'},
+        {h:'Misión', t:'Cartografía, espectroscopía, detección de agua.'}
+      ]}},
+  { id:'danuri', name:'Danuri (KPLO)', color:0xc084fc, radius:2.65, speed:0.0028, phase:2.5,
+    info:{ title:'Danuri / KPLO', meta:'KARI (Corea) · Activo',
+      sections:[
+        {h:'Estado', t:'ACTIVO desde finales de 2022.'},
+        {h:'Objetivos', t:'Tecnología, cartografía polar, ShadowCam (en colaboración con NASA).'}
+      ]}},
+  { id:'artemisP1', name:'ARTEMIS P1', color:0xc084fc, radius:3.1, speed:0.0018, phase:0.7,
+    info:{ title:'ARTEMIS P1', meta:'NASA · Activo',
+      sections:[
+        {h:'Estado', t:'ACTIVO. Parte de la misión THEMIS reutilizada en órbita lunar.'},
+        {h:'Ciencia', t:'Plasma y campo magnético de la interacción Tierra-Luna.'}
+      ]}},
+  { id:'artemisP2', name:'ARTEMIS P2', color:0xc084fc, radius:3.3, speed:0.0015, phase:3.8,
+    info:{ title:'ARTEMIS P2', meta:'NASA · Activo',
+      sections:[
+        {h:'Estado', t:'ACTIVO. Complementario a P1.'}
+      ]}},
+  { id:'queqiao2', name:'Queqiao-2', color:0xc084fc, radius:2.9, speed:0.0022, phase:4.5,
+    info:{ title:'Queqiao-2', meta:'CNSA · Relé · Activo',
+      sections:[
+        {h:'Estado', t:'ACTIVO. Satélite relé para misiones de la cara oculta y polo sur (Chang\'e).'},
+        {h:'Órbita', t:'Órbita elíptica optimizada para cobertura de la cara oculta.'}
+      ]}}
+];
+
+/* ========== THREE.JS ========== */
+const canvas = document.getElementById('canvas');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, innerWidth/innerHeight, 0.1, 100);
+camera.position.set(0, 0.8, 5.2);
+
+// Lights
+scene.add(new THREE.AmbientLight(0x404060, 0.55));
+const sun = new THREE.DirectionalLight(0xfff5e6, 1.5);
+sun.position.set(5, 3, 4);
+scene.add(sun);
+
+// Stars
+const starGeo = new THREE.BufferGeometry();
+const starPos = new Float32Array(2500*3);
+for(let i=0;i<2500*3;i++) starPos[i] = (Math.random()-0.5)*60;
+starGeo.setAttribute('position', new THREE.BufferAttribute(starPos,3));
+scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({color:0xffffff, size:0.03, transparent:true, opacity:0.75})));
+
+// Moon
+const moonGeo = new THREE.SphereGeometry(1.7, 96, 96);
+const moonMat = new THREE.MeshStandardMaterial({
+  color: 0xa8a8b0,
+  roughness: 0.92,
+  metalness: 0.05,
+  flatShading: false
+});
+// Simple procedural-looking surface via noise would be heavier; keep clean gray
+const moon = new THREE.Mesh(moonGeo, moonMat);
+scene.add(moon);
+
+// Markers group
+const markersGroup = new THREE.Group();
+moon.add(markersGroup);
+
+function latLonToVec3(lat, lon, r=1.72) {
+  const phi = (90-lat) * Math.PI/180;
+  const theta = (lon+180) * Math.PI/180;
+  return new THREE.Vector3(
+    -r * Math.sin(phi) * Math.cos(theta),
+    r * Math.cos(phi),
+    r * Math.sin(phi) * Math.sin(theta)
+  );
+}
+
+const markerMeshes = [];
+sites.forEach(s => {
+  const geo = new THREE.SphereGeometry(0.028, 12, 12);
+  const mat = new THREE.MeshBasicMaterial({color: s.color});
+  const m = new THREE.Mesh(geo, mat);
+  m.position.copy(latLonToVec3(s.lat, s.lon));
+  m.userData = s;
+  markersGroup.add(m);
+  markerMeshes.push(m);
+
+  // subtle glow
+  const glow = new THREE.Mesh(
+    new THREE.SphereGeometry(0.045, 8, 8),
+    new THREE.MeshBasicMaterial({color:s.color, transparent:true, opacity:0.25})
+  );
+  glow.position.copy(m.position);
+  markersGroup.add(glow);
+});
+
+// Orbiters
+const orbiterMeshes = [];
+orbiters.forEach(o => {
+  const geo = new THREE.SphereGeometry(0.035, 10, 10);
+  const mat = new THREE.MeshBasicMaterial({color: o.color});
+  const m = new THREE.Mesh(geo, mat);
+  m.userData = o;
+  scene.add(m);
+  orbiterMeshes.push(m);
+});
+
+// Interaction
+let isDragging = false, prev = {x:0,y:0};
+let rot = {x:0.25, y:0.4};
+let targetRot = {...rot};
+
+canvas.addEventListener('mousedown', e => { isDragging=true; prev={x:e.clientX,y:e.clientY}; });
+window.addEventListener('mouseup', () => isDragging=false);
+window.addEventListener('mousemove', e => {
+  if(!isDragging) return;
+  targetRot.y += (e.clientX - prev.x) * 0.005;
+  targetRot.x += (e.clientY - prev.y) * 0.005;
+  targetRot.x = Math.max(-1.2, Math.min(1.2, targetRot.x));
+  prev = {x:e.clientX, y:e.clientY};
+});
+canvas.addEventListener('wheel', e => {
+  camera.position.z = Math.max(2.8, Math.min(9, camera.position.z + e.deltaY*0.004));
+});
+
+// Raycaster for clicks
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+const tooltip = document.getElementById('tooltip');
+
+canvas.addEventListener('click', e => {
+  mouse.x = (e.clientX / innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects([...markerMeshes, ...orbiterMeshes]);
+  if(hits.length) {
+    const data = hits[0].object.userData;
+    openSidebar(data);
+  }
+});
+
+canvas.addEventListener('mousemove', e => {
+  mouse.x = (e.clientX / innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects([...markerMeshes, ...orbiterMeshes]);
+  if(hits.length) {
+    tooltip.style.display = 'block';
+    tooltip.style.left = (e.clientX + 14) + 'px';
+    tooltip.style.top = (e.clientY + 14) + 'px';
+    tooltip.textContent = hits[0].object.userData.name || hits[0].object.userData.info?.title;
+  } else {
+    tooltip.style.display = 'none';
+  }
+});
+
+function openSidebar(data) {
+  const info = data.info;
+  let html = `<h2>${info.title}</h2><div class="meta">${info.meta}</div>`;
+  info.sections.forEach(sec => {
+    html += `<div class="section"><h3>${sec.h}</h3><p>${sec.t}</p></div>`;
+  });
+  if(data.type) html += `<div class="section"><h3>Tipo</h3><p>${data.type}</p></div>`;
+  document.getElementById('sideContent').innerHTML = html;
+  document.getElementById('sidebar').classList.add('open');
+}
+document.getElementById('closeSidebar').onclick = () => document.getElementById('sidebar').classList.remove('open');
+
+// Layer toggles
+function updateLayers() {
+  const showC = document.getElementById('layCraters').checked;
+  const showR = document.getElementById('layRovers').checked;
+  const showO = document.getElementById('layOrbiters').checked;
+  const showRes = document.getElementById('layResources').checked;
+  const showD = document.getElementById('layDebris').checked;
+
+  markerMeshes.forEach(m => {
+    const t = m.userData.type;
+    let vis = true;
+    if(t==='crater' && !showC) vis=false;
+    if((t==='rover-active'||t==='rover-inactive') && !showR) vis=false;
+    if(t==='resource' && !showRes) vis=false;
+    if(t==='debris' && !showD) vis=false;
+    m.visible = vis;
+  });
+  orbiterMeshes.forEach(m => m.visible = showO);
+}
+['layCraters','layRovers','layOrbiters','layResources','layDebris'].forEach(id => {
+  document.getElementById(id).addEventListener('change', updateLayers);
+});
+
+// Animation
+let t = 0;
+function animate() {
+  requestAnimationFrame(animate);
+  t += 0.016;
+  rot.x += (targetRot.x - rot.x)*0.08;
+  rot.y += (targetRot.y - rot.y)*0.08;
+  moon.rotation.x = rot.x;
+  moon.rotation.y = rot.y;
+
+  // Orbiters movement
+  orbiters.forEach((o,i) => {
+    const m = orbiterMeshes[i];
+    const ang = t * o.speed + o.phase;
+    m.position.set(
+      Math.cos(ang) * o.radius,
+      Math.sin(ang*0.4)*0.3,
+      Math.sin(ang) * o.radius
+    );
+  });
+
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

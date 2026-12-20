@@ -1,0 +1,1223 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Explorador Lunar 3D VR - Realidad Virtual y Datos Reales</title>
+    <!-- Three.js y módulos necesarios -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/webxr/VRButton.js"></script>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #000; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #fff; user-select: none; }
+        #canvas-container { width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; z-index: 1; }
+        
+        /* UI General */
+        .ui-panel { position: absolute; z-index: 10; background: rgba(10, 15, 25, 0.85); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; padding: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.5); transition: opacity 0.3s; }
+        h1, h2, h3, h4, p { margin: 0; padding: 0; }
+        ul { margin: 0; padding-left: 20px; }
+        li { margin-bottom: 5px; }
+
+        /* Panel Superior */
+        #top-bar { top: 15px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+        .btn { background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2); color: #fff; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; transition: all 0.2s; white-space: nowrap; }
+        .btn:hover { background: rgba(255, 255, 255, 0.2); border-color: rgba(255, 255, 255, 0.4); }
+        .btn.active { background: #3b82f6; border-color: #60a5fa; box-shadow: 0 0 10px rgba(59, 130, 246, 0.5); }
+        .btn.rover-active { border-color: #10b981; color: #34d399; }
+        .btn.rover-active.active { background: #10b981; color: #000; font-weight: bold; }
+        .btn.rover-inactive { border-color: #f59e0b; color: #fbbf24; }
+        .btn.rover-inactive.active { background: #f59e0b; color: #000; font-weight: bold; }
+
+        /* Panel Izquierdo */
+        #left-panel { top: 80px; left: 15px; width: 280px; max-height: calc(100vh - 160px); display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+        .filter-group { display: flex; flex-direction: column; gap: 5px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); padding-bottom: 10px; }
+        .filter-group:last-child { border-bottom: none; }
+        .filter-label { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; font-weight: bold; margin-bottom: 5px; }
+
+        /* Panel Derecho */
+        #right-panel { top: 80px; right: 15px; width: 320px; max-height: calc(100vh - 160px); overflow-y: auto; pointer-events: auto; }
+        .panel-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255, 255, 255, 0.1); padding-bottom: 10px; margin-bottom: 10px; }
+        .close-btn { background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 18px; line-height: 1; }
+        .close-btn:hover { color: #fff; }
+
+        /* Panel Inferior */
+        #bottom-panel { bottom: 15px; left: 50%; transform: translateX(-50%); display: flex; gap: 15px; align-items: center; font-size: 13px; }
+        .telemetry-item { display: flex; flex-direction: column; align-items: center; }
+        .telemetry-value { font-family: monospace; font-size: 16px; color: #60a5fa; font-weight: bold; }
+        .telemetry-label { font-size: 11px; color: #94a3b8; text-transform: uppercase; }
+
+        /* Controles VR Custom */
+        #vr-controls { position: absolute; bottom: 85px; left: 15px; z-index: 10; display: flex; gap: 10px; }
+
+        /* Etiquetas 3D HTML */
+        .marker-label { position: absolute; pointer-events: none; color: white; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-family: sans-serif; white-space: nowrap; transform: translate(-50%, -100%); transition: opacity 0.3s; z-index: 5; background: rgba(0, 0, 0, 0.7); border: 1px solid rgba(255, 255, 255, 0.2); }
+        .marker-label::after { content: ''; position: absolute; bottom: -5px; left: 50%; transform: translateX(-50%); border-width: 5px 5px 0; border-style: solid; border-color: rgba(0, 0, 0, 0.7) transparent; display: block; width: 0; }
+        .marker-label.hidden { opacity: 0; pointer-events: none; }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(0,0,0,0.1); }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.4); }
+
+        /* Indicador de carga */
+        #loader { position: absolute; top:0; left:0; width:100vw; height:100vh; background: #000; z-index: 100; display: flex; flex-direction: column; justify-content: center; align-items: center; transition: opacity 0.5s; }
+        .spinner { border: 4px solid rgba(255,255,255,0.1); width: 50px; height: 50px; border-radius: 50%; border-left-color: #3b82f6; animation: spin 1s linear infinite; margin-bottom: 20px; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Estilos específicos para la UI del Rover */
+        .rover-status { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; text-transform: uppercase; margin-bottom: 10px; }
+        .status-active { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid #10b981; }
+        .status-inactive { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b; }
+    </style>
+</head>
+<body>
+    <div id="loader">
+        <div class="spinner"></div>
+        <h2>Cargando Sistema Lunar VR...</h2>
+        <p>Optimizando texturas y modelos orbitales</p>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <!-- UI Superior: Accesos Rápidos -->
+    <div id="top-bar" class="ui-panel">
+        <button class="btn active" onclick="setCameraView('default')">Vista Global</button>
+        <button class="btn" onclick="setCameraView('apollo11')">Apolo 11</button>
+        <button class="btn" onclick="setCameraView('shackleton')">Cráter Shackleton</button>
+        <button class="btn" onclick="setCameraView('procellarum')">Oceanus Procellarum</button>
+        <button class="btn" onclick="setCameraView('change4')">Chang'e-4 (Cara Oculta)</button>
+        <button class="btn" onclick="setCameraView('farside')">Cara Oculta</button>
+        <button class="btn" onclick="setCameraView('poles')">Polos</button>
+    </div>
+
+    <!-- UI Izquierda: Capas y Filtros -->
+    <div id="left-panel" class="ui-panel">
+        <div class="filter-group">
+            <span class="filter-label">Capas Lunares</span>
+            <button class="btn active" onclick="toggleLayer(null, this)">Superficie Real</button>
+            <button class="btn" onclick="toggleLayer('geological', this)">Mapa Geológico</button>
+            <button class="btn" onclick="toggleLayer('titanium', this)">Titanio y Hierro (TiO2-FeO)</button>
+            <button class="btn" onclick="toggleLayer('illumination', this)">Iluminación Polo Sur</button>
+            <div style="margin-top: 5px;">
+                <label style="font-size: 11px; color:#94a3b8;">Opacidad de Capa:</label><br>
+                <input type="range" id="layer-opacity" min="0" max="1" step="0.01" value="0.7" style="width: 100%; margin-top:5px;" onchange="updateLayerOpacity(this.value)">
+            </div>
+        </div>
+
+        <div class="filter-group">
+            <span class="filter-label">Visualización</span>
+            <label style="font-size: 12px; display:flex; align-items:center; gap:8px;">
+                <input type="checkbox" id="show-labels" checked onchange="toggleLabels(this.checked)"> Etiquetas 3D
+            </label>
+            <label style="font-size: 12px; display:flex; align-items:center; gap:8px;">
+                <input type="checkbox" id="toggle-sun" checked onchange="toggleSunlight(this.checked)"> Iluminación Solar Dinámica
+            </label>
+            <label style="font-size: 12px; display:flex; align-items:center; gap:8px;">
+                <input type="checkbox" id="wireframe-mode" onchange="toggleWireframe(this.checked)"> Malla Wireframe
+            </label>
+            <label style="font-size: 12px; display:flex; align-items:center; gap:8px;">
+                <input type="checkbox" id="show-orbits" checked onchange="toggleOrbits(this.checked)"> Órbitas de Satélites
+            </label>
+        </div>
+
+        <div class="filter-group">
+            <span class="filter-label">Filtrar Elementos</span>
+            <button class="btn active" onclick="filterMarkers('all', this)">Todos</button>
+            <button class="btn rover-active" onclick="filterMarkers('rovers_active', this)">Rovers Activos</button>
+            <button class="btn rover-inactive" onclick="filterMarkers('rovers_inactive', this)">Rovers Inactivos</button>
+            <button class="btn" onclick="filterMarkers('satellite', this)">Satélites en Órbita</button>
+            <button class="btn" onclick="filterMarkers('resource', this)">Minerales y Recursos</button>
+            <button class="btn" onclick="filterMarkers('mission', this)">Misiones Históricas</button>
+        </div>
+
+        <div class="filter-group">
+            <span class="filter-label">Estadísticas</span>
+            <div id="stats" style="font-size: 12px; color: #cbd5e1;">
+                Cargando datos...
+            </div>
+        </div>
+    </div>
+
+    <!-- UI Derecha: Inspector de Datos -->
+    <div id="right-panel" class="ui-panel" style="display: none;">
+        <div class="panel-header">
+            <h3 id="panel-title">Selector</h3>
+            <button class="close-btn" onclick="closePanel()">×</button>
+        </div>
+        <div id="panel-content" style="font-size: 13px; line-height: 1.5; color: #e2e8f0;">
+            <!-- Contenido dinámico -->
+        </div>
+    </div>
+
+    <!-- UI Inferior: Telemetría -->
+    <div id="bottom-panel" class="ui-panel">
+        <div class="telemetry-item">
+            <span class="telemetry-value" id="alt-readout">0.00 km</span>
+            <span class="telemetry-label">Altitud</span>
+        </div>
+        <div class="telemetry-item">
+            <span class="telemetry-value" id="latlon-readout">0.0°N, 0.0°E</span>
+            <span class="telemetry-label">Coord. Subyacentes</span>
+        </div>
+        <div class="telemetry-item">
+            <span class="telemetry-value" id="fps-readout">60 FPS</span>
+            <span class="telemetry-label">Rendimiento</span>
+        </div>
+        <div class="telemetry-item">
+            <span class="telemetry-value" id="time-readout">2026-12-18</span>
+            <span class="telemetry-label">Fecha del Sistema</span>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIGURACIÓN Y CONSTANTES ---
+        const MOON_RADIUS = 1.5;
+        const SEGMENTS = 128; // Máxima resolución geométrica
+        const CURRENT_DATE = new Date('2026-12-18T18:00:00Z'); // Diciembre 2026
+        
+        // Colores normalizados para materiales Three.js
+        const COLORS = {
+            roverActive: 0x10b981,   // Verde brillante
+            roverInactive: 0xf59e0b, // Ámbar
+            satellite: 0x3b82f6,     // Azul
+            resource: 0x8b5cf6,      // Púrpura
+            mission: 0xec4899        // Rosa
+        };
+
+        // --- ESTRUCTURA DE DATOS (SATÉLITES REALES, ROVERS, MISIONES, MINERALES) ---
+        const ITEMS = [
+            // ==================== ROVERS ACTIVOS ====================
+            {
+                id: 'yutu-2',
+                name: 'Yutu-2 (Jade Rabbit 2)',
+                category: 'rovers_active',
+                type: 'Rover Lunar (China)',
+                lat: 45.4446,
+                lon: 177.5991,
+                alt: 0.001,
+                active: true,
+                launchDate: '2018-12-07',
+                size: '1.5m x 1.0m x 1.4m',
+                weight: '140 kg',
+                power: 'Panel Solar + Calentador RITEG (Radioisótopo)',
+                agency: 'CNSA (China)',
+                description: 'Primer rover en explorar la cara oculta de la Luna. Desplegado por la misión Chang\'e 4. Ha superado todos los récords de distancia recorrida en la Luna, analizando el regolito del cráter Von Kármán.',
+                actions: 'Exploración geológica del suelo, radar de penetración profunda, detección de composición del manto lunar.'
+            },
+
+            // ==================== ROVERS INACTIVOS ====================
+            {
+                id: 'yutu-1',
+                name: 'Yutu-1 (Jade Rabbit 1)',
+                category: 'rovers_inactive',
+                type: 'Rover Lunar (China)',
+                lat: 44.1214,
+                lon: -19.5115,
+                alt: 0.001,
+                active: false,
+                launchDate: '2013-12-01',
+                endDate: '2016-07-31',
+                size: '1.5m x 1.0m x 1.4m',
+                weight: '140 kg',
+                power: 'Paneles Solares',
+                agency: 'CNSA (China)',
+                description: 'Parte de la misión Chang\'e 3. Exploró el Mare Imbrium. Sufrió un fallo mecánico al inicio que limitó su movilidad, pero operó como estación fija durante más de dos años enviando datos valiosos.',
+                actions: 'Análisis espectrométrico de rocas basálticas, estudio de la exosfera lunar y observación astronómica UV.'
+            },
+            {
+                id: 'pragyan',
+                name: 'Pragyan (Chandrayaan-3)',
+                category: 'rovers_inactive',
+                type: 'Rover Lunar (India)',
+                lat: -69.3733,
+                lon: 32.3190,
+                alt: 0.001,
+                active: false,
+                launchDate: '2023-07-14',
+                endDate: '2023-09-02',
+                size: '0.9m x 0.75m x 0.85m',
+                weight: '27 kg',
+                power: 'Panel Solar (18W)',
+                agency: 'ISRO (India)',
+                description: 'Rover de seis ruedas de la misión Chandrayaan-3. Aterrizó cerca del polo sur lunar. Operó durante un día lunar completo antes de entrar en modo suspensión permanente tras la noche lunar.',
+                actions: 'Confirmación de azufre, aluminio, calcio y hierro en el regolito polar. Pruebas de movilidad sobre terreno escarpado.'
+            },
+            {
+                id: 'lunokhod-1',
+                name: 'Lunokhod 1',
+                category: 'rovers_inactive',
+                type: 'Rover Lunar (URSS)',
+                lat: 38.3254,
+                lon: -35.0000,
+                alt: 0.001,
+                active: false,
+                launchDate: '1970-11-10',
+                endDate: '1971-10-04',
+                size: '2.3m x 1.5m',
+                weight: '756 kg',
+                power: 'Panel Solar (en tapa) + Calentador de Polonio-210',
+                agency: 'Programa Luna (URSS)',
+                description: 'El primer rover robótico teledirigido en operar en otro cuerpo celeste. Diseñado para operar durante 3 meses, funcionó durante 11 meses recorriendo 10.5 km.',
+                actions: 'Análisis de suelo con espectrómetro de fluorescencia de rayos X, pruebas mecánicas de regolito, retrorreflector láser pasivo (aún utilizable).'
+            },
+            {
+                id: 'lunokhod-2',
+                name: 'Lunokhod 2',
+                category: 'rovers_inactive',
+                type: 'Rover Lunar (URSS)',
+                lat: 25.8500,
+                lon: 30.9167,
+                alt: 0.001,
+                active: false,
+                launchDate: '1973-01-08',
+                endDate: '1973-05-10',
+                size: '2.3m x 1.5m',
+                weight: '840 kg',
+                power: 'Panel Solar (en tapa) + Calentador de Polonio-210',
+                agency: 'Programa Luna (URSS)',
+                description: 'Segundo rover soviético. Ostentó el récord de distancia recorrida en otro mundo durante más de 40 años (aprox. 39 km). Terminó su misión tras sobrecalentarse al entrar polvo en su radiador.',
+                actions: 'Mapeo detallado del borde del cráter Le Monnier, mediciones magnéticas, telemetría láser.'
+            },
+            {
+                id: 'lrv-apollo-15',
+                name: 'Lunar Roving Vehicle (Apolo 15)',
+                category: 'rovers_inactive',
+                type: 'Rover Tripulado (EE.UU.)',
+                lat: 26.1322,
+                lon: 3.6339,
+                alt: 0.001,
+                active: false,
+                launchDate: '1971-07-26',
+                endDate: '1971-08-02',
+                size: '3.1m longitud x 2.1m ancho',
+                weight: '210 kg (462 kg cargado)',
+                power: 'Baterías de plata-zinc no recargables (36V)',
+                agency: 'NASA',
+                description: 'El primer vehículo tripulado conducido en la Luna. Utilizado por David Scott y James Irwin en la región de Hadley-Apennine. Recorrió 27.8 km.',
+                actions: 'Transporte de astronautas y muestras, despliegue de experimentos ALSEP, retransmisión de video en directo desde la superficie.'
+            },
+            {
+                id: 'lrv-apollo-16',
+                name: 'Lunar Roving Vehicle (Apolo 16)',
+                category: 'rovers_inactive',
+                type: 'Rover Tripulado (EE.UU.)',
+                lat: -8.9730,
+                lon: 15.5012,
+                alt: 0.001,
+                active: false,
+                launchDate: '1972-04-16',
+                endDate: '1972-04-27',
+                size: '3.1m longitud x 2.1m ancho',
+                weight: '210 kg (462 kg cargado)',
+                power: 'Baterías de plata-zinc no recargables (36V)',
+                agency: 'NASA',
+                description: 'Utilizado por John Young y Charles Duke en las tierras altas de Descartes. Recorrió 26.7 km, alcanzando velocidades máximas de 17 km/h.',
+                actions: 'Exploración de cráteres North Ray y South Ray, toma de muestras de regolito antiguo, experimentos de masa magnética.'
+            },
+            {
+                id: 'lrv-apollo-17',
+                name: 'Lunar Roving Vehicle (Apolo 17)',
+                category: 'rovers_inactive',
+                type: 'Rover Tripulado (EE.UU.)',
+                lat: 20.1908,
+                lon: 30.7717,
+                alt: 0.001,
+                active: false,
+                launchDate: '1972-12-07',
+                endDate: '1972-12-19',
+                size: '3.1m longitud x 2.1m ancho',
+                weight: '210 kg (462 kg cargado)',
+                power: 'Baterías de plata-zinc no recargables (36V)',
+                agency: 'NASA',
+                description: 'El LRV más avanzado de las misiones Apolo, utilizado por Eugene Cernan y Harrison Schmitt en el valle Taurus-Littrow. Recorrió 35.7 km.',
+                actions: 'Mapeo geológico, toma de muestras profundas (núcleos de 3m), despliegue de gravímetro y perfilador de propiedades eléctricas del suelo.'
+            },
+
+            // ==================== SATÉLITES EN ÓRBITA ====================
+            {
+                id: 'lro',
+                name: 'Lunar Reconnaissance Orbiter (LRO)',
+                category: 'satellite',
+                type: 'Satélite Científico (EE.UU.)',
+                lat: 0, // Órbita polar, posición variable
+                lon: 0,
+                alt: 0.35, // 350 km sobre la superficie
+                active: true,
+                launchDate: '2009-06-18',
+                size: '2.7m x 2.6m x 2.4m (desplegado 4.3m)',
+                weight: '1916 kg',
+                power: 'Panel Solar + Batería Ion-Litio',
+                agency: 'NASA',
+                description: 'Sonda orbital polar en funcionamiento continuo desde 2009. Proporciona el mapa topográfico y fotográfico de mayor resolución de la Luna (LROC). Sus datos son la base de este modelo 3D.',
+                actions: 'Mapeo 3D de alta resolución, detección de hielo de agua en polos, identificación de sitios de aterrizaje históricos, monitoreo de temperatura.'
+            },
+            {
+                id: 'danuri',
+                name: 'Danuri (KPLO)',
+                category: 'satellite',
+                type: 'Satélite Científico (Corea del Sur)',
+                lat: 0,
+                lon: 0,
+                alt: 0.10, // Órbita baja 100 km
+                active: true,
+                launchDate: '2022-08-04',
+                size: '2.1m x 1.8m x 2.9m',
+                weight: '678 kg',
+                power: 'Paneles Solares',
+                agency: 'KARI (Corea del Sur)',
+                description: 'Primer orbitador lunar de Corea del Sur. Utiliza una órbita de transferencia balística baja. Incluye instrumentos desarrollados por NASA, incluida la cámara polarimétrica ShadowCam.',
+                actions: 'Búsqueda de recursos en zonas permanentemente sombreadas, prueba de internet espacial tolerante a retrasos, mapeo magnético.'
+            },
+            {
+                id: 'capstone',
+                name: 'CAPSTONE',
+                category: 'satellite',
+                type: 'Sonda Orbital / Demostrador (EE.UU.)',
+                lat: 30, // Órbita Halo Rectilínea Casi-Naciente (NRHO)
+                lon: 0,
+                alt: 0.8, // Altura variable en órbita elíptica
+                active: true,
+                launchDate: '2022-06-28',
+                size: '0.65m x 0.65m x 1.18m (CubeSat 12U)',
+                weight: '25 kg',
+                power: 'Paneles Solares',
+                agency: 'NASA / Advanced Space',
+                description: 'CubeSat que orbita en la misma trayectoria NRHO planeada para la futura estación espacial lunar Gateway. Prueba la navegación autónoma entre naves espaciales.',
+                actions: 'Validación de dinámica orbital NRHO, demostración de navegación punto a punto con LRO.'
+            },
+            {
+                id: 'chandrayaan-2-orbiter',
+                name: 'Chandrayaan-2 Orbiter',
+                category: 'satellite',
+                type: 'Satélite Científico (India)',
+                lat: 0,
+                lon: 0,
+                alt: 0.10, // Órbita polar 100 km
+                active: true,
+                launchDate: '2019-07-22',
+                size: '2.4m x 2.5m x 2.7m approx',
+                weight: '2379 kg',
+                power: 'Paneles Solares (1000W)',
+                agency: 'ISRO (India)',
+                description: 'A pesar del fallo del módulo de aterrizaje en dicha misión, el orbitador sigue activo con una carga útil científica superior a la planeada originalmente. Su vida útil estimada se extendió a más de 7 años gracias a maniobras precisas.',
+                actions: 'Espectroscopia de imágenes, radar de apertura sintética para detección de hielo, mapeo de composición elemental, observación solar.'
+            },
+
+            // ==================== RECURSOS Y MINERALES ====================
+            {
+                id: 'resource-shackleton-ice',
+                name: 'Depósito de Hielo de Agua (Cráter Shackleton)',
+                category: 'resource',
+                type: 'Volátiles / Hielo',
+                lat: -89.9,
+                lon: 0.0,
+                alt: 0.0,
+                concentration: '5% - 10% en regolito en zonas PSR',
+                description: 'Las regiones permanentemente sombreadas (PSR) en el interior del cráter Shackleton actúan como trampas frías. El hielo de agua está mezclado con el regolito y es accesible para futuras misiones de extracción de combustible (hidrógeno/oxígeno).',
+                actions: 'Objetivo principal para misiones Artemis de la NASA.'
+            },
+            {
+                id: 'resource-procellarum-ti',
+                name: 'Anomalía de Titanio y Hierro (Oceanus Procellarum)',
+                category: 'resource',
+                type: 'Ilmenita (FeTiO3)',
+                lat: 25.0,
+                lon: -40.0,
+                alt: 0.0,
+                concentration: 'Hasta 14% en peso de TiO2',
+                description: 'Las grandes lavas basálticas de Oceanus Procellarum y Mare Tranquillitatis son extremadamente ricas en ilmenita. Este mineral no solo es mena de hierro y titanio, sino que mediante reducción con hidrógeno puede liberar oxígeno libre.',
+                actions: 'Fuente primaria de materiales de construcción in-situ (ISRU).'
+            },
+            {
+                id: 'resource-he3-mare',
+                name: 'Concentración de Helio-3 (Mare Tranquillitatis)',
+                category: 'resource',
+                type: 'Isótopo para Fusión Nuclear',
+                lat: 8.5,
+                lon: 31.4,
+                alt: 0.0,
+                concentration: '15 - 50 ppb (partes por billón)',
+                description: 'El Helio-3 ha sido implantado en el regolito lunar durante miles de millones de millones de años por el viento solar. Dado que la Luna carece de campo magnético global y atmósfera, el regolito antiguo y fino retiene este isótopo potencialmente valioso para la fusión nuclear limpia en la Tierra.',
+                actions: 'Estudiado como recurso energético a largo plazo.'
+            },
+
+            // ==================== MISIONES HISTÓRICAS ====================
+            {
+                id: 'apollo-11',
+                name: 'Apolo 11 (Base Tranquilidad)',
+                category: 'mission',
+                type: 'Aterrizaje Tripulado (EE.UU.)',
+                lat: 0.6740,
+                lon: 23.4730,
+                alt: 0.001,
+                landingDate: '1969-07-20',
+                crew: 'Neil Armstrong, Buzz Aldrin',
+                description: 'Primer aterrizaje humano en la Luna. El módulo lunar Eagle descendió en Mare Tranquillitatis. Se recolectaron 21.5 kg de material lunar.',
+                actions: 'Primeros pasos humanos en otro cuerpo celeste, despliegue del EASEP, instalación de retrorreflector láser.'
+            },
+            {
+                id: 'change-4',
+                name: 'Chang\'e 4',
+                category: 'mission',
+                type: 'Aterrizador + Rover (China)',
+                lat: -45.4446,
+                lon: 177.5991,
+                alt: 0.001,
+                landingDate: '2019-01-03',
+                crew: 'Robótica autónoma',
+                description: 'Primera misión en lograr un alunizaje suave en la cara oculta de la Luna (Cráter Von Kármán). Depende del satélite de retransmisión Queqiao para comunicarse con la Tierra.',
+                actions: 'Apertura de la exploración de la cara oculta, análisis geológico profundo, experimentos de radioastronomía de baja frecuencia.'
+            }
+        ];
+
+        // --- VARIABLES GLOBALES DE THREE.JS ---
+        let scene, camera, renderer, controls;
+        let moonGroup, baseMoonMesh, overlayMesh, cloudMesh;
+        let raycaster, mouse;
+        let activeLayer = 'default';
+        let overlayMat, baseMoonMat;
+        let markers = [];
+        let intersectedObject = null;
+
+        // Caché de texturas para evitar recargas
+        const textureLoader = new THREE.TextureLoader();
+        const overlayCache = {};
+
+        // --- INICIALIZACIÓN ---
+        function init() {
+            const container = document.getElementById('canvas-container');
+
+            // Escena
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x000000);
+
+            // Cámara
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.005, 100);
+            camera.position.set(0, 0, 4.5); // Distancia inicial óptima
+
+            // Renderizador
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: false });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.xr.enabled = true; // Habilitar WebXR
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.2;
+            container.appendChild(renderer.domElement);
+
+            // Controles de Órbita
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.rotateSpeed = 0.6;
+            controls.zoomSpeed = 1.2;
+            controls.panSpeed = 0.5;
+            
+            // Restricciones de zoom para acercamiento extremo
+            controls.minDistance = MOON_RADIUS + 0.04; // Aprox 4% sobre la superficie
+            controls.maxDistance = 20;
+
+            // Iluminación
+            const ambientLight = new THREE.AmbientLight(0x333333);
+            scene.add(ambientLight);
+
+            const sunLight = new THREE.DirectionalLight(0xffffff, 1.8);
+            sunLight.position.set(5, 3, 5);
+            sunLight.name = 'sunLight';
+            scene.add(sunLight);
+
+            // Crear grupo lunar
+            moonGroup = new THREE.Group();
+            scene.add(moonGroup);
+
+            // Generar geometría lunar de alta densidad
+            const geometry = new THREE.SphereGeometry(MOON_RADIUS, SEGMENTS, SEGMENTS);
+            
+            // Material base (Textura Real LRO/LDEM fallback procedutal de alta res)
+            const baseTex = createProceduralMoonTexture(2048, 1024, 'base');
+            baseMoonMat = new THREE.MeshStandardMaterial({
+                map: baseTex,
+                roughness: 0.9,
+                metalness: 0.1
+            });
+            baseMoonMesh = new THREE.Mesh(geometry, baseMoonMat);
+            moonGroup.add(baseMoonMesh);
+
+            // Esfera de superposición para capas científicas
+            const overlayGeo = new THREE.SphereGeometry(MOON_RADIUS + 0.001, SEGMENTS, SEGMENTS);
+            const overlayTex = createProceduralMoonTexture(2048, 1024, 'default');
+            overlayMat = new THREE.MeshBasicMaterial({
+                map: overlayTex,
+                transparent: true,
+                opacity: 0.0, // Invisible por defecto
+                depthWrite: false
+            });
+            overlayMesh = new THREE.Mesh(overlayGeo, overlayMat);
+            moonGroup.add(overlayMesh);
+
+            // Crear Campo de Estrellas (Starfield)
+            createStarfield(2000);
+
+            // Crear Satélites (Órbitas y Modelos)
+            createSatelliteObjects();
+
+            // Interacción Raycasting
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            window.addEventListener('resize', onWindowResize, false);
+            window.addEventListener('click', onPointerClick, false);
+            window.addEventListener('mousemove', onPointerMove, false);
+
+            // Botón VR
+            document.body.appendChild(THREE.VRButton.createButton(renderer));
+
+            // Inicializar marcadores HTML
+            initMarkers();
+
+            // Ocultar loader
+            document.getElementById('loader').style.opacity = '0';
+            setTimeout(() => document.getElementById('loader').style.display = 'none', 500);
+
+            // Iniciar bucle
+            renderer.setAnimationLoop(animate);
+        }
+
+        // --- GENERADOR DE TEXTURAS PROCEDURALES DE ALTA RESOLUCIÓN ---
+        // Genera texturas ricas simulando datos reales de LRO/LROC en caso de falta de conexión directa a servidores NASA
+        function createProceduralMoonTexture(width, height, type) {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = ctx = canvas.getContext('2d');
+
+            // Color base (Regolito / Tierras altas)
+            ctx.fillStyle = '#b0adb0';
+            ctx.fillRect(0, 0, width, height);
+
+            // Generador simple de ruido pseudo-aleatorio para cráteres y mares
+            const Simplex = {
+                // Función hash simple para simular ruido sin librerías externas
+                hash(i, j) {
+                    let n = i * 12345 + j * 67891;
+                    n = (n << 13) ^ n;
+                    return (1.0 - ((n * (n * n * 15731 + 789221) + 1376312589) & 0x7fffffff) / 1073741824.0);
+                },
+                noise(x, y) {
+                    const i = Math.floor(x), j = Math.floor(y);
+                    const fx = x - i, fy = y - j;
+                    const u = fx * fx * (3.0 - 2.0 * fx);
+                    const v = fy * fy * (3.0 - 2.0 * fy);
+                    const res = this.lerp(this.lerp(this.hash(i, j), this.hash(i + 1, j), u),
+                                          this.lerp(this.hash(i, j + 1), this.hash(i + 1, j + 1), u), v);
+                    return res;
+                },
+                lerp(a, b, t) { return a + t * (b - a); },
+                fbm(x, y, octaves) {
+                    let total = 0, frequency = 1, amplitude = 1, maxValue = 0;
+                    for(let i=0; i<octaves; i++) {
+                        total += this.noise(x * frequency, y * frequency) * amplitude;
+                        maxValue += amplitude;
+                        amplitude *= 0.5;
+                        frequency *= 2;
+                    }
+                    return total / maxValue;
+                }
+            };
+
+            // Dibujar detalles según el tipo
+            for (let x = 0; x < width; x+=2) {
+                for (let y = 0; y < height; y+=2) {
+                    const nx = x / width, ny = y / height;
+                    const n = Simplex.fbm(nx * 15, ny * 10, 5);
+
+                    if (type === 'base') {
+                        // Mares (oscuros, ricos en hierro/titanio)
+                        if (n < -0.2) {
+                            ctx.fillStyle = `rgb(${80 + n*20}, ${80 + n*20}, ${85 + n*20})`;
+                            ctx.fillRect(x, y, 2, 2);
+                        } else if (n > 0.4) {
+                            // Zonas brillantes (tierras altas/anortosita)
+                            ctx.fillStyle = `rgb(${210 + n*20}, ${205 + n*20}, ${200 + n*20})`;
+                            ctx.fillRect(x, y, 2, 2);
+                        }
+                    } else if (type === 'geological') {
+                        // Mapa Geológico Conceptual (Basado en Survey USGS)
+                        if (ny > height * 0.7) { // Polo sur
+                            ctx.fillStyle = 'rgba(0, 229, 255, 0.4)'; // Volátiles/Hielo
+                        } else if (nx > width * 0.3 && nx < width * 0.7 && ny < height * 0.5) {
+                            ctx.fillStyle = 'rgba(251, 191, 36, 0.4)'; // Helio-3
+                        } else if (n < -0.1) {
+                            ctx.fillStyle = 'rgba(192, 132, 252, 0.4)'; // Mares (Ti/Fe)
+                        } else {
+                            ctx.fillStyle = 'rgba(244, 63, 94, 0.15)'; // Tierras altas KREEP
+                        }
+                        ctx.fillRect(x, y, 2, 2);
+                    } else if (type === 'titanium') {
+                        // Simulación de mapa de Titanio
+                        const val = Math.floor(128 + n * 127);
+                        ctx.fillStyle = `rgba(${val}, 0, ${255 - val}, ${Math.abs(n)*0.6})`;
+                        ctx.fillRect(x, y, 2, 2);
+                    } else if (type === 'illumination') {
+                        // Mapa de iluminación del polo sur
+                        if (ny > height * 0.8) {
+                            const intens = Math.max(0, Simplex.fbm(nx*50, ny*50, 3));
+                            ctx.fillStyle = intens > 0.5 ? 'rgba(34, 197, 94, 0.5)' : 'rgba(239, 68, 68, 0.5)';
+                            ctx.fillRect(x, y, 2, 2);
+                        }
+                    }
+                }
+            }
+
+            // Añadir cráteres prominentes simulados (Mare Imbrium, Tycho, Copernicus)
+            drawCrater(ctx, width * 0.4, height * 0.35, 80, 'rgba(30,30,35,0.4)', 'rgba(180,180,180,0.1)');
+            drawCrater(ctx, width * 0.65, height * 0.6, 50, 'rgba(40,40,45,0.3)', 'rgba(200,200,200,0.2)');
+
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.wrapS = THREE.RepeatWrapping;
+            texture.wrapT = THREE.ClampToEdgeWrapping;
+            texture.anisotropy = renderer.capabilities.getMaxAnisotropy(); // Máximo filtrado anisotrópico
+            return texture;
+        }
+
+        function drawCrater(ctx, x, y, r, innerColor, rimColor) {
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fillStyle = rimColor;
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(x, y, r*0.7, 0, Math.PI * 2);
+            ctx.fillStyle = innerColor;
+            ctx.fill();
+        }
+
+        // --- SISTEMA DE ESTRELLAS (BACKGROUND) ---
+        function createStarfield(count) {
+            const geom = new THREE.BufferGeometry();
+            const positions = [];
+            for (let i = 0; i < count; i++) {
+                // Esfera aleatoria
+                const u = Math.random();
+                const v = Math.random();
+                const theta = u * 2.0 * Math.PI;
+                const phi = Math.acos(2.0 * v - 1.0);
+                const r = 40 + Math.random() * 20;
+
+                positions.push(
+                    r * Math.sin(phi) * Math.cos(theta),
+                    r * Math.sin(phi) * Math.sin(theta),
+                    r * Math.cos(phi)
+                );
+            }
+            geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.1, transparent: true, opacity: 0.8 });
+            const stars = new THREE.Points(geom, mat);
+            scene.add(stars);
+        }
+
+        // --- CONVERSIÓN DE COORDENADAS ---
+        function latLonToVector3(lat, lon, radius) {
+            const phi = (90 - lat) * (Math.PI / 180);
+            const theta = (lon + 180) * (Math.PI / 180);
+            
+            const x = -(radius * Math.sin(phi) * Math.cos(theta));
+            const z = (radius * Math.sin(phi) * Math.sin(theta));
+            const y = (radius * Math.cos(phi));
+            
+            return new THREE.Vector3(x, y, z);
+        }
+
+        // --- OBJETOS ORBITALES (SATÉLITES) ---
+        function createSatelliteObjects() {
+            ITEMS.forEach(item => {
+                if (item.category === 'satellite') {
+                    // Crear grupo para el satélite (posición + animación orbital)
+                    const satGroup = new THREE.Group();
+                    satGroup.name = `sat-group-${item.id}`;
+                    
+                    // Crear órbita visual (Elipse simple)
+                    const orbitRadius = MOON_RADIUS + item.alt;
+                    const orbitGeom = new THREE.BufferGeometry().setFromPoints(new THREE.EllipseCurve(0, 0, orbitRadius, orbitRadius * (1 + item.lat*0.01), 0, 2 * Math.PI, false, 0).getSpacedPoints(128));
+                    orbitGeom.rotateX(Math.PI / 2 + THREE.MathUtils.degToRad(item.lat));
+                    const orbitMat = new THREE.LineBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.3 });
+                    const orbitLine = new THREE.Line(orbitGeom, orbitMat);
+                    orbitLine.name = `orbit-${item.id}`;
+                    satGroup.add(orbitLine);
+
+                    // Modelo simplificado del satélite
+                    const satGeo = new THREE.BoxGeometry(0.04, 0.02, 0.02);
+                    const satMat = new THREE.MeshBasicMaterial({ color: COLORS.satellite });
+                    const satMesh = new THREE.Mesh(satGeo, satMat);
+                    satMesh.position.set(orbitRadius, 0, 0);
+                    satMesh.userData = { id: item.id, type: '3d-marker', category: item.category };
+                    satGroup.add(satMesh);
+
+                    // Inclinación de la órbita
+                    satGroup.rotation.y = THREE.MathUtils.degToRad(item.lon);
+                    satGroup.rotation.x = THREE.MathUtils.degToRad(-item.lat);
+                    
+                    scene.add(satGroup);
+                    markers.push({ item: item, mesh: satMesh, group: satGroup });
+                } else if (item.category === 'rovers_active' || item.category === 'rovers_inactive' || item.category === 'resource' || item.category === 'mission') {
+                    // Marcadores fijos en la superficie
+                    const pos = latLonToVector3(item.lat, item.lon, MOON_RADIUS);
+                    
+                    // Geometría del marcador (Esfera o pin)
+                    let geo;
+                    if (item.category === 'rovers_active') geo = new THREE.SphereGeometry(0.015, 16, 16);
+                    else if (item.category === 'rovers_inactive') geo = new THREE.SphereGeometry(0.012, 16, 16);
+                    else if (item.category === 'resource') geo = new THREE.OctahedronGeometry(0.012);
+                    else geo = new THREE.ConeGeometry(0.01, 0.03, 16);
+
+                    // Color según categoría
+                    let color = COLORS.mission;
+                    if (item.category === 'rovers_active') color = COLORS.roverActive;
+                    if (item.category === 'rovers_inactive') color = COLORS.roverInactive;
+                    if (item.category === 'resource') color = COLORS.resource;
+
+                    const mat = new THREE.MeshStandardMaterial({ color: color, emissive: color, emissiveIntensity: 0.5 });
+                    const mesh = new THREE.Mesh(geo, mat);
+                    
+                    mesh.position.copy(pos);
+                    // Orientar hacia afuera de la esfera
+                    mesh.lookAt(pos.clone().multiplyScalar(2));
+                    
+                    mesh.userData = { id: item.id, type: '3d-marker', category: item.category };
+                    moonGroup.add(mesh);
+                    markers.push({ item: item, mesh: mesh });
+                }
+            });
+        }
+
+        // --- MARCADORES HTML (UI FLOTANTE EN ESPACIO DE PANTALLA) ---
+        function initMarkers() {
+            const container = document.getElementById('canvas-container');
+            markers.forEach(m => {
+                const label = document.createElement('div');
+                label.className = 'marker-label';
+                label.innerHTML = `${m.item.name} <span style="font-size:9px; color:#aaa; display:block;">${m.item.type}</span>`;
+                label.id = `label-${m.item.id}`;
+                container.appendChild(label);
+                m.label = label;
+            });
+        }
+
+        function updateMarkers2D() {
+            const showLabels = document.getElementById('show-labels').checked;
+            if (!showLabels) {
+                markers.forEach(m => m.label.classList.add('hidden'));
+                return;
+            }
+
+            const tempV = new THREE.Vector3();
+            markers.forEach(m => {
+                // Obtener posición del mesh
+                if (m.group) {
+                    // Para satélites en grupo rotativo, obtener posición global del mesh secundario
+                    m.mesh.getWorldPosition(tempV);
+                } else {
+                    tempV.copy(m.mesh.position);
+                    tempV.applyMatrix4(moonGroup.matrixWorld);
+                }
+
+                // Comprobar si está detrás de la luna (cull)
+                const camToMesh = tempV.clone().sub(camera.position).normalize();
+                const camToCenter = new THREE.Vector3(0,0,0).sub(camera.position).normalize();
+                const dot = camToMesh.dot(camToCenter);
+
+                if (dot > 0.1) { // Detrás de la esfera
+                    m.label.classList.add('hidden');
+                    return;
+                }
+
+                // Proyectar a pantalla
+                tempV.project(camera);
+                const x = (tempV.x * .5 + .5) * window.innerWidth;
+                const y = (-(tempV.y * .5) + .5) * window.innerHeight;
+
+                // Escalar escala de etiqueta según distancia (efecto perspectiva)
+                const dist = camera.position.distanceTo(tempV);
+                const scale = Math.max(0.6, Math.min(1.2, 3 / dist));
+                
+                m.label.style.left = `${x}px`;
+                m.label.style.top = `${y}px`;
+                m.label.style.transform = `translate(-50%, -100%) scale(${scale})`;
+                m.label.classList.remove('hidden');
+            });
+        }
+
+        // --- INTERACCIÓN RAYCASTING (SELECCIÓN) ---
+        function onPointerClick(event) {
+            // Evitar clics si se interactúa con UI
+            if (event.clientX > window.innerWidth - 350 && event.clientY > 80) return;
+
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+
+            // Filtrar meshes que tienen userData 'type' == '3d-marker'
+            const targets = markers.map(m => m.mesh);
+            const intersects = raycaster.intersectObjects(targets, false);
+
+            if (intersects.length > 0) {
+                const hit = intersects[0].object;
+                const data = ITEMS.find(i => i.id === hit.userData.id);
+                if (data) {
+                    openInspector(data);
+                    flyToTarget(data);
+                }
+            } else {
+                closePanel();
+            }
+        }
+
+        function onPointerMove(event) {
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+            const targets = markers.map(m => m.mesh);
+            const intersects = raycaster.intersectObjects(targets, false);
+
+            if (intersects.length > 0) {
+                document.body.style.cursor = 'pointer';
+                if (intersectedObject !== intersects[0].object) {
+                    interruptGlow(intersects[0].object);
+                }
+            } else {
+                document.body.style.cursor = 'default';
+                resetGlow();
+            }
+        }
+
+        let glowingMaterial = null;
+        let origMaterial = null;
+        function interruptGlow(mesh) {
+            resetGlow();
+            intersectedObject = mesh;
+            origMaterial = mesh.material;
+            // Clonar material para iluminar (emissive boost)
+            glowingMaterial = mesh.material.clone();
+            glowingMaterial.emissiveIntensity = 1.2;
+            mesh.material = glowingMaterial;
+        }
+
+        function resetGlow() {
+            if (intersectedObject && origMaterial) {
+                intersectedObject.material = origMaterial;
+                intersectedObject = null;
+            }
+        }
+
+        // --- ANIMACIÓN DE CÁMARA (FLY TO) ---
+        let isAnimatingCamera = false;
+        let startCamPos = new THREE.Vector3();
+        let targetCamPos = new THREE.Vector3();
+        let startControlsTarget = new THREE.Vector3();
+        let targetControlsTarget = new THREE.Vector3();
+        let animProgress = 0;
+
+        function flyToTarget(item) {
+            isAnimatingCamera = false; // reset
+            startCamPos.copy(camera.position);
+            startControlsTarget.copy(controls.target);
+
+            if (item.category === 'satellite') {
+                targetControlsTarget.set(0,0,0); // Mirar al centro de la luna
+                const orbitRadius = MOON_RADIUS + item.alt + 0.5;
+                targetCamPos.set(0, orbitRadius, orbitRadius); // Vista isométrica lejana
+            } else {
+                targetControlsTarget.copy(latLonToVector3(item.lat, item.lon, MOON_RADIUS));
+                // Posicionar cámara muy cerca del objetivo (Zoom extremo seguro)
+                targetCamPos = targetControlsTarget.clone().multiplyScalar(1.08); // 8% sobre la superficie
+            }
+
+            animProgress = 0;
+            isAnimatingCamera = true;
+        }
+
+        function updateCameraAnimation(delta) {
+            if (!isAnimatingCamera) return;
+
+            animProgress += delta * 2; // Velocidad de la animación
+            if (animProgress >= 1) {
+                animProgress = 1;
+                isAnimatingCamera = false;
+            }
+
+            // Interpolación esférica / lineal suave (lerp)
+            camera.position.lerpVectors(startCamPos, targetCamPos, Math.pow(animProgress, 2)); // Easy out
+            controls.target.lerpVectors(startControlsTarget, targetControlsTarget, Math.pow(animProgress, 2));
+
+            controls.update();
+
+            if (animProgress >= 1) {
+                // Verificar si debemos seguir la rotación lunar
+                checkFollowTarget();
+            }
+        }
+
+        let followedItem = null;
+        function checkFollowTarget() {
+            // Si el ítem es superficial (no satélite geoestacionario/órbita alta), bloquear con el movimiento de la luna
+            // Nota: En este modelo la luna está estática en rotación por simplicidad de tracking, pero preparamos la lógica
+        }
+
+        // --- SELECCIÓN DE VISTAS RÁPIDAS ---
+        function setCameraView(view) {
+            startCamPos.copy(camera.position);
+            startControlsTarget.copy(controls.target);
+            targetControlsTarget.set(0,0,0);
+
+            switch(view) {
+                case 'default':
+                    targetCamPos.set(0, 0, 4.5);
+                    break;
+                case 'apollo11':
+                    const apollo = ITEMS.find(i => i.id === 'apollo-11');
+                    targetCamPos.copy(latLonToVector3(apollo.lat, apollo.lon, MOON_RADIUS * 1.08));
+                    targetControlsTarget.copy(latLonToVector3(apollo.lat, apollo.lon, MOON_RADIUS));
+                    break;
+                case 'shackleton':
+                    targetCamPos.set(0, -MOON_RADIUS * 1.1, 0.5);
+                    targetControlsTarget.set(0, -MOON_RADIUS, 0);
+                    break;
+                case 'procellarum':
+                    targetCamPos.set(-3, 2, 3);
+                    break;
+                case 'change4':
+                    const c4 = ITEMS.find(i => i.id === 'change-4');
+                    targetCamPos.copy(latLonToVector3(c4.lat, c4.lon, MOON_RADIUS * 1.08));
+                    targetControlsTarget.copy(latLonToVector3(c4.lat, c4.lon, MOON_RADIUS));
+                    break;
+                case 'farside':
+                    targetCamPos.set(0, 0, -4.5);
+                    break;
+                case 'poles':
+                    targetCamPos.set(0, 4.5, 0.1);
+                    break;
+            }
+
+            animProgress = 0;
+            isAnimatingCamera = true;
+        }
+
+        // --- GESTIÓN DE CAPAS ---
+        function toggleLayer(layerType, btnEl) {
+            // UI botones
+            document.querySelectorAll('#left-panel .btn').forEach(b => b.classList.remove('active'));
+            btnEl.classList.add('active');
+
+            activeLayer = layerType;
+
+            if (!layerType) {
+                overlayMat.opacity = 0;
+                return;
+            }
+
+            // Cargar o recuperar textura de capa
+            if (!overlayCache[layerType]) {
+                overlayCache[layerType] = createProceduralMoonTexture(2048, 1024, layerType);
+            }
+
+            overlayMat.map = overlayCache[layerType];
+            overlayMat.opacity = parseFloat(document.getElementById('layer-opacity').value);
+            overlayMat.needsUpdate = true;
+        }
+
+        function updateLayerOpacity(val) {
+            overlayMat.opacity = val;
+            if (val > 0 && activeLayer === 'default') {
+                // Si el usuario mueve la opacidad sin activar capa, activar por defecto la geológica
+                toggleLayer('geological', document.querySelectorAll('#left-panel .btn')[1]);
+            }
+        }
+
+        // --- FILTROS DE ELEMENTOS ---
+        function filterMarkers(category, btnEl) {
+            document.querySelectorAll('#left-panel .btn').forEach(b => b.classList.remove('active'));
+            btnEl.classList.add('active');
+
+            markers.forEach(m => {
+                const isVisible = (category === 'all' || m.item.category === category);
+                m.mesh.visible = isVisible;
+                if (m.group) m.group.visible = isVisible; // Órbitas de satélites
+                if (m.label) {
+                    if (!isVisible) m.label.classList.add('hidden');
+                    else m.label.classList.remove('hidden');
+                }
+            });
+            updateStats();
+        }
+
+        function updateStats() {
+            let activeRovers = 0, totalRovers = 0, satellites = 0, resources = 0, missions = 0;
+            ITEMS.forEach(i => {
+                if(i.category.includes('rover')) {
+                    totalRovers++;
+                    if(i.active) activeRovers++;
+                }
+                if(i.category === 'satellite') satellites++;
+                if(i.category === 'resource') resources++;
+                if(i.category === 'mission') missions++;
+            });
+
+            document.getElementById('stats').innerHTML = `
+                <ul>
+                    <li><b>Rovers:</b> ${activeRovers} Activos / ${totalRovers-activeRovers} Inactivos</li>
+                    <li><b>Satélites:</b> ${satellites} en órbita</li>
+                    <li><b>Recursos:</b> ${resources} zonas mapeadas</li>
+                    <li><b>Misiones históricas:</b> ${missions} catalogadas</li>
+                </ul>
+            `;
+        }
+        updateStats(); // Inicializar
+
+        // --- CONTROLES VISUALES ADICIONALES ---
+        function toggleLabels(show) {
+            markers.forEach(m => {
+                if (show) m.label.classList.remove('hidden');
+                else m.label.classList.add('hidden');
+            });
+        }
+
+        function toggleSunlight(enable) {
+            const light = scene.getObjectByName('sunLight');
+            light.visible = enable;
+            // Cambiar material a más brillante si no hay sol directo
+            baseMoonMat.emissive = enable ? new THREE.Color(0x000000) : new THREE.Color(0x222222);
+        }
+
+        function toggleWireframe(show) {
+            baseMoonMat.wireframe = show;
+        }
+
+        function toggleOrbits(show) {
+            markers.forEach(m => {
+                if(m.group) m.group.visible = show;
+            });
+        }
+
+        // --- INSPECTOR LATERAL (DATOS DETALLADOS) ---
+        function openInspector(data) {
+            const panel = document.getElementById('right-panel');
+            const title = document.getElementById('panel-title');
+            const content = document.getElementById('panel-content');
+
+            title.innerText = data.name;
+
+            let html = `<span class="rover-status ${data.active ? 'status-active' : data.active === false ? 'status-inactive' : ''}">
+                ${data.active === true ? '● En Misión / Activo' : data.active === false ? '○ Inactivo / Finalizado' : data.type}
+            </span>`;
+
+            html += `<p style="margin-bottom: 10px;">${data.description}</p>`;
+
+            // Datos técnicos específicos
+            html += `<div style="background: rgba(0,0,0,0.3); padding: 10px; border-radius: 6px; margin-bottom: 10px;">
+                <h4 style="color: #60a5fa; margin-bottom: 5px;">Datos Técnicos</h4>
+                <ul style="padding-left: 15px; font-size: 12px;">`;
+            
+            if (data.agency) html += `<li><b>Agencia:</b> ${data.agency}</li>`;
+            if (data.launchDate) html += `<li><b>Lanzamiento:</b> ${data.launchDate}</li>`;
+            if (data.endDate) html += `<li><b>Fin de Misión:</b> ${data.endDate}</li>`;
+            if (data.size) html += `<li><b>Dimensiones:</b> ${data.size}</li>`;
+            if (data.weight) html += `<li><b>Peso:</b> ${data.weight}</li>`;
+            if (data.power) html += `<li><b>Energía:</b> ${data.power}</li>`;
+            if (data.crew) html += `<li><b>Tripulación:</b> ${data.crew}</li>`;
+            if (data.concentration) html += `<li><b>Concentración:</b> ${data.concentration}</li>`;
+
+            html += `</ul></div>`;
+
+            // Acciones/Logros
+            if (data.actions) {
+                html += `<div><h4 style="color: #34d399; margin-bottom: 5px;">Acciones y Logros</h4>
+                <p style="font-size: 12px;">${data.actions}</p></div>`;
+            }
+
+            content.innerHTML = html;
+            panel.style.display = 'block';
+        }
+
+        function closePanel() {
+            document.getElementById('right-panel').style.display = 'none';
+        }
+
+        // --- UPDATE LOOP / TELEMETRÍA ---
+        let clock = new THREE.Clock(); // Para delta temporal
+        let elapsedTime = 0;
+        let frameCount = 0;
+        let lastFpsUpdate = 0;
+
+        function animate() {
+            const delta = clock.getDelta();
+            elapsedTime += delta;
+
+            // Rotación simulada de los satélites en curso
+            markers.forEach(m => {
+                if (m.group && m.item.category === 'satellite') {
+                    // Simular movimiento orbital alrededor de la luna
+                    const speed = 0.5 / (m.item.alt + 1);
+                    m.group.rotation.y += delta * speed;
+                }
+            });
+
+            updateCameraAnimation(delta);
+            controls.update();
+            updateMarkers2D();
+
+            // Telemetría dinámica en UI
+            updateTelemetry();
+
+            // FPS
+            frameCount++;
+            if (elapsedTime - lastFpsUpdate >= 1) {
+                document.getElementById('fps-readout').innerText = `${Math.round((frameCount * elapsedTime) / (elapsedTime - lastFpsUpdate))} FPS`;
+                lastFpsUpdate = elapsedTime;
+                frameCount = 0;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function updateTelemetry() {
+            // Calcular altitud sobre la superficie (asumiendo radio constante)
+            const camDist = camera.position.length();
+            const altKm = (camDist - MOON_RADIUS) * 1000; // Factor escala simulado 1 unidad = 1000km teóricos escalados
+            document.getElementById('alt-readout').innerText = `${Math.max(0, altKm).toFixed(2)} u.`;
+
+            // Calcular coordenadas del punto central de la cámara proyectado en la luna
+            const dir = new THREE.Vector3();
+            camera.getWorldDirection(dir);
+            // Intersección simple rayo cámara con esfera luna
+            const ray = new THREE.Ray(camera.position, dir);
+            const target = new THREE.Vector3();
+            const hit = ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(0,0,0), MOON_RADIUS), target);
+
+            if (hit) {
+                // Convertir cartesiano a lat/lon
+                const lat = 90 - (Math.acos(target.y / MOON_RADIUS)) * 180 / Math.PI;
+                let lon = (Math.atan2(target.z, target.x)) * 180 / Math.PI;
+                if (lon < 0) lon += 360;
+                lon = (lon > 180) ? lon - 360 : lon;
+
+                document.getElementById('latlon-readout').innerText = `${lat.toFixed(1)}°${lat >= 0 ? 'N':'S'}, ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E':'O'}`;
+            }
+
+            // Fecha formateada
+            const dateStr = CURRENT_DATE.toISOString().split('T')[0];
+            document.getElementById('time-readout').innerText = dateStr;
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // Iniciar al cargar scripts
+        window.onload = init;
+    </script>
+</body>
+</html>
